@@ -1413,6 +1413,24 @@ function fmtDisp(d){return d.toLocaleDateString('en-PH',{month:'short',day:'nume
 function fmtFull(ds){const d=new Date(ds+'T00:00');return d.toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'});}
 function fmtMonth(d){return d.toLocaleDateString('en-PH',{month:'long',year:'numeric'});}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2);}
+function getBookedAtDisplay(bk){
+  if(!bk) return '';
+  let d = null;
+  if(bk.bookedAt){
+    const parsed = new Date(bk.bookedAt);
+    if(!isNaN(parsed.getTime())) d = parsed;
+  }
+  // Fallback: decode timestamp from uid() base-36 prefix for older bookings
+  if(!d && bk.id && typeof bk.id === 'string' && bk.id.length >= 8){
+    const ts = parseInt(bk.id.slice(0, 8), 36);
+    if(ts > 1700000000000 && ts < 2100000000000){
+      const parsed = new Date(ts);
+      if(!isNaN(parsed.getTime())) d = parsed;
+    }
+  }
+  if(!d) return 'Not recorded';
+  return d.toLocaleDateString('en-PH', {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
+}
 function calcGcashFee(amt){
   amt=parseFloat(amt||0)||0;
   return amt > 0 ? Math.ceil(amt / 500) * 10 : 0;
@@ -3086,7 +3104,9 @@ function saveRoomTypeBooking(){
       total: allocatedRoomTotal,
       deposit: allocatedDep,
       idPhoto: isLead ? idPhoto : null,
-      linkedGroupId: leadBookingId
+      linkedGroupId: leadBookingId,
+      bookedAt: new Date().toISOString(),
+      bookedBy: currentUser ? currentUser.name : ''
     });
   });
 
@@ -3108,7 +3128,9 @@ function saveRoomTypeBooking(){
       note: '(with ' + name.split(' ')[0] + ' · linked from ' + roomNames + ')',
       total: cotVenue.price * nights,
       linkedRoom: leadBookingId,
-      linkedGroupId: leadBookingId
+      linkedGroupId: leadBookingId,
+      bookedAt: new Date().toISOString(),
+      bookedBy: currentUser ? currentUser.name : ''
     });
   }
 
@@ -3297,6 +3319,8 @@ function saveFullVenueBooking(){
       total: r.price*nights,
       deposit: i===0?deposit:0,
       fullVenueGroup:groupId,
+      bookedAt: new Date().toISOString(),
+      bookedBy: currentUser ? currentUser.name : '',
     });
   });
   save(); closeModal();
@@ -3377,6 +3401,9 @@ function openEdit(id){
     <div class="fg">
       <label>Guest / Group name</label>
       <input type="text" id="f-name" value="${bk.name}">
+      <div style="margin-top:6px;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:3px 9px">
+        <span>🕒 <b>Booked on:</b> ${getBookedAtDisplay(bk)}${bk.bookedBy?' · by '+bk.bookedBy:''}</span>
+      </div>
     </div>
     <div class="frow">
       <div class="fg">
@@ -3671,7 +3698,7 @@ function saveBooking(section){
     }
   } else {
     const newId=uid();
-    bookings.push({id:newId,...data});
+    bookings.push({id:newId,...data,bookedAt:new Date().toISOString(),bookedBy:currentUser?currentUser.name:''});
     // linked cottage booking
     if(!isFH){
       const cotId=document.getElementById('f-cottage')?.value||'';
@@ -3679,7 +3706,7 @@ function saveBooking(section){
       if(cotVenue){
         const cotNights=calcNights(date,checkout);
         const cotTotal=cotVenue.price*cotNights;
-        bookings.push({id:uid(),name,status,btype,venueId:cotId,date,checkout,pax,extpax:0,extbed:0,fhHours:0,note:'(with '+data.name.split(' ')[0]+' — linked from room)',total:cotTotal,linkedRoom:newId});
+        bookings.push({id:uid(),name,status,btype,venueId:cotId,date,checkout,pax,extpax:0,extbed:0,fhHours:0,note:'(with '+data.name.split(' ')[0]+' — linked from room)',total:cotTotal,linkedRoom:newId,bookedAt:new Date().toISOString(),bookedBy:currentUser?currentUser.name:''});
       }
     }
   }
