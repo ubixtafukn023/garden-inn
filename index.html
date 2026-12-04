@@ -4105,6 +4105,7 @@ function printReceipt(id){
   <h2>BOOKING CONFIRMATION</h2>
   <div class="row"><span class="lbl">Guest / Group</span><span class="val">${bk.name}</span></div>
   ${bk.contact?`<div class="row"><span class="lbl">Contact</span><span class="val">${bk.contact}</span></div>`:''}
+  ${bk.address?`<div class="row"><span class="lbl">Address</span><span class="val">${bk.address}</span></div>`:''}
   <div class="row"><span class="lbl">Venue</span><span class="val">${venueLabel}</span></div>
   <div class="row"><span class="lbl">Check-in</span><span class="val">${fmtFull(bk.date)}</span></div>
   ${bk.checkout&&bk.checkout!==bk.date?`<div class="row"><span class="lbl">Check-out</span><span class="val">${fmtFull(bk.checkout)}</span></div>`:''}
@@ -4112,16 +4113,26 @@ function printReceipt(id){
   ${bk.extbed?`<div class="row"><span class="lbl">Extra bed</span><span class="val">${bk.extbed} × ₱250</span></div>`:''}
   ${bk.fhHours?`<div class="row"><span class="lbl">Duration</span><span class="val">${bk.fhHours} hours</span></div>`:''}
   ${bk.gcashRef?`<div class="row"><span class="lbl">GCash Ref #</span><span class="val" style="font-family:monospace">${bk.gcashRef}</span></div>`:''}
-  <div class="row"><span class="lbl">Payment Status</span><span class="val">${statusMap[bk.status]||'Walk-in'}</span></div>
+  <div class="row"><span class="lbl">Payment Method</span><span class="val">${isGcash ? '📱 GCash' : (bk.status==='paid' ? '💵 Cash (Fully Paid)' : bk.status==='adv' ? '💵 Cash (With Advance)' : bk.status==='otw' ? '🚗 Pay on Arrival' : '💵 Cash / Walk-in')}</span></div>
   <div class="total-row"><span class="lbl">Total</span><span class="val">${peso(receiptTotal)}</span></div>
-  ${isGcash && gcashPaid > 0 ? `
-  <div class="row"><span class="lbl">GCash Sent</span><span class="val">${peso(gcashPaid)}</span></div>
+  ${isGcash ? (gcashPaid > 0 ? `
+  <div class="row"><span class="lbl">GCash Paid</span><span class="val">${peso(gcashPaid)}</span></div>
   <div class="row" style="color:#0070ba"><span class="lbl" style="color:#0070ba">Less GCash Fee (₱10/₱500)</span><span class="val">-${peso(gcashFee)}</span></div>
-  <div class="balance" style="background:#e0f0ff"><span class="lbl" style="color:#0070ba">Net GCash Paid</span><span class="val" style="color:#0070ba">${peso(gcashNet)}</span></div>
-  ${gcashBal > 0 ? `<div class="balance" style="background:#fee2e2"><span class="lbl" style="color:#dc2626">Balance due</span><span class="val" style="color:#dc2626">${peso(gcashBal)}</span></div>` : ''}
-  ` : (isGcash && gcashFee > 0 ? `<div class="row" style="color:#0070ba"><span class="lbl" style="color:#0070ba">Less GCash Fee (₱10/₱500)</span><span class="val">-${peso(gcashFee)}</span></div>` : '')}
-  ${depositPaid?`<div class="balance"><span class="lbl">Deposit paid</span><span class="val">${peso(depositPaid)}</span></div>
-  <div class="balance" style="background:#fee2e2"><span class="lbl">Balance due</span><span class="val" style="color:#dc2626">${peso(bal)}</span></div>`:''}
+  <div class="balance" style="background:#e0f0ff"><span class="lbl" style="color:#0070ba">Net GCash Credited</span><span class="val" style="color:#0070ba">${peso(gcashNet)}</span></div>
+  ${gcashBal > 0 ? `<div class="balance" style="background:#fee2e2"><span class="lbl" style="color:#dc2626">Balance due</span><span class="val" style="color:#dc2626">${peso(gcashBal)}</span></div>` : `<div class="balance" style="background:#dcfce7"><span class="lbl" style="color:#15803d">Balance due</span><span class="val" style="color:#15803d">₱0 (Fully Paid)</span></div>`}
+  ` : `
+  <div class="balance" style="background:#e0f0ff"><span class="lbl" style="color:#0070ba">GCash Paid</span><span class="val" style="color:#0070ba">${peso(receiptTotal)}</span></div>
+  ${gcashFee > 0 ? `<div class="row" style="color:#0070ba"><span class="lbl" style="color:#0070ba">Less GCash Fee (₱10/₱500)</span><span class="val">-${peso(gcashFee)}</span></div>` : ''}
+  `) : bk.status === 'paid' ? `
+  <div class="balance" style="background:#dcfce7"><span class="lbl" style="color:#15803d">Cash Paid</span><span class="val" style="color:#15803d">${peso(receiptTotal)}</span></div>
+  <div class="row"><span class="lbl">Balance due</span><span class="val" style="color:#15803d">₱0</span></div>
+  ` : depositPaid > 0 ? `
+  <div class="balance"><span class="lbl">Cash Paid</span><span class="val">${peso(depositPaid)}</span></div>
+  <div class="balance" style="background:#fee2e2"><span class="lbl" style="color:#dc2626">Balance due</span><span class="val" style="color:#dc2626">${peso(bal)}</span></div>
+  ` : `
+  <div class="row"><span class="lbl">Cash Paid</span><span class="val">₱0</span></div>
+  <div class="balance" style="background:#fee2e2"><span class="lbl" style="color:#dc2626">Balance due</span><span class="val" style="color:#dc2626">${peso(receiptTotal)}</span></div>
+  `}
   ${bk.note?`<div style="margin-top:12px;padding:8px 10px;background:#f4f1eb;border-radius:6px;font-size:12px;color:#6b6455"><b>Notes:</b> ${bk.note}</div>`:''}
   <div class="footer">
     <p>Thank you for choosing Garden Inn! 🌿</p>
