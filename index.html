@@ -3758,9 +3758,40 @@ function formatMessengerBooking(id){
   } else if(venue){
     venueDisplay = venue.kind === 'room' ? (venue.type.includes('Room') ? venue.type : venue.type + ' Room') : (venue.icon + ' ' + venue.name);
   }
-  const statusLabel = bk.status==='paid'?'Fully Paid':bk.status==='adv'?'With Advance':bk.status==='otw'?'🚗 On the way (No advance / Pay on arrival)':bk.status==='gcash'?'GCash Paid':'Walk-in / Unpaid';
+  const statusLabel = bk.status==='paid'?'Cash (Fully Paid)':bk.status==='adv'?'Cash (With Advance)':bk.status==='otw'?'🚗 On the way (No advance / Pay on arrival)':bk.status==='gcash'?'📱 GCash':'Walk-in / Unpaid';
   const nights = bk.checkout ? calcNights(bk.date, bk.checkout) : 1;
   const staffName = currentUser ? currentUser.name : 'Staff';
+
+  const totalAmt   = groupBookings.length > 1 ? groupBookings.reduce((s,b)=>s+(b.total||0),0) : (bk.total||0);
+  const depositAmt = groupBookings.length > 1 ? groupBookings.reduce((s,b)=>s+(b.deposit||0),0) : (bk.deposit||0);
+  const gcashAmt   = groupBookings.length > 1 ? groupBookings.reduce((s,b)=>s+(b.gcashamount||0),0) : (bk.gcashamount||0);
+
+  let paymentLines = '';
+  if (bk.status === 'gcash') {
+    if (gcashAmt > 0) {
+      const gcFee = calcGcashFee(gcashAmt);
+      const gcNet = Math.max(0, gcashAmt - gcFee);
+      const gcBal = Math.max(0, totalAmt - gcNet);
+      paymentLines += `📱 GCash Paid: ₱${gcashAmt.toLocaleString()}\n`;
+      paymentLines += `💸 Less GCash Fee: -₱${gcFee.toLocaleString()}\n`;
+      paymentLines += `✅ Net GCash Credited: ₱${gcNet.toLocaleString()}\n`;
+      paymentLines += `📌 Balance Due: ₱${gcBal.toLocaleString()}\n`;
+    } else {
+      const gcFee = calcGcashFee(totalAmt);
+      paymentLines += `📱 GCash Paid: ₱${totalAmt.toLocaleString()}\n`;
+      if (gcFee > 0) paymentLines += `💸 Less GCash Fee: -₱${gcFee.toLocaleString()}\n`;
+      paymentLines += `📌 Balance Due: ₱0\n`;
+    }
+  } else if (bk.status === 'paid') {
+    paymentLines += `💵 Cash Paid: ₱${totalAmt.toLocaleString()}\n`;
+    paymentLines += `📌 Balance Due: ₱0\n`;
+  } else if (depositAmt > 0) {
+    const advBal = Math.max(0, totalAmt - depositAmt);
+    paymentLines += `💵 Cash Paid (Advance): ₱${depositAmt.toLocaleString()}\n`;
+    paymentLines += `📌 Balance Due: ₱${advBal.toLocaleString()}\n`;
+  } else {
+    paymentLines += `📌 Balance Due: ₱${totalAmt.toLocaleString()}\n`;
+  }
   
   return `🏨 GARDEN INN — NEW BOOKING CONFIRMATION
 ━━━━━━━━━━━━━━━━━━━━
@@ -3770,8 +3801,8 @@ function formatMessengerBooking(id){
 📅 Dates: ${bk.date}${bk.checkout ? ' ➔ ' + bk.checkout : ''} (${nights} night${nights>1?'s':''})
 👥 Pax: ${bk.pax || 'Standard'}
 💳 Status: ${statusLabel}
-💰 Total Amount: ₱${(bk.total||0).toLocaleString()}
-${bk.deposit ? `💵 Advance/Deposit: ₱${bk.deposit.toLocaleString()}\n` : ''}${bk.gcashRef ? `📱 GCash Ref: ${bk.gcashRef}\n` : ''}${bk.note ? `📝 Notes: ${bk.note}\n` : ''}━━━━━━━━━━━━━━━━━━━━
+💰 Total Amount: ₱${totalAmt.toLocaleString()}
+${paymentLines}${bk.gcashRef ? `📱 GCash Ref: ${bk.gcashRef}\n` : ''}${bk.note ? `📝 Notes: ${bk.note}\n` : ''}━━━━━━━━━━━━━━━━━━━━
 Booked by: ${staffName}
 https://www.facebook.com/GardenOfficialInn`;
 }
