@@ -2810,6 +2810,15 @@ function openAdd(section,venueId='',date=''){
         <input type="number" id="f-pax" min="1" max="100" placeholder="e.g. 4">
       </div>
     </div>
+    ${isCot ? `
+    <div class="fg">
+      <label>Cottage Usage Time</label>
+      <div class="cot-use-sel">
+        <div class="cot-use-opt active-day" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
+        <div class="cot-use-opt" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
+      </div>
+      <input type="hidden" id="f-cotuse" value="Day Use">
+    </div>` : ''}
     <div class="frow">
       <div class="fg">
         <label id="lbl-date">${isFH?'Event / Check-in date':'Check-in date'}</label>
@@ -3683,15 +3692,6 @@ function openEdit(id){
         <input type="number" id="f-pax" min="1" max="100" value="${bk.pax||''}">
       </div>
     </div>
-    ${isCot ? `
-    <div class="fg">
-      <label>Cottage Usage Time</label>
-      <div class="cot-use-sel">
-        <div class="cot-use-opt active-day" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
-        <div class="cot-use-opt" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
-      </div>
-      <input type="hidden" id="f-cotuse" value="Day Use">
-    </div>` : ''}
     ${kind === 'cottage' ? `
     <div class="fg">
       <label>Cottage Usage Time</label>
