@@ -678,6 +678,12 @@ body{
   .dp-item{padding:10px !important}
   .fab-booking{bottom:14px !important;right:14px !important;padding:10px 16px !important;font-size:13px !important}
 }
+
+.cot-use-sel{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.cot-use-opt{padding:9px 10px;border:1.5px solid var(--border);border-radius:var(--r);text-align:center;font-size:13px;font-weight:700;cursor:pointer;color:var(--text2);background:var(--surface);transition:all .15s}
+.cot-use-opt:hover{border-color:var(--cot)}
+.cot-use-opt.active-day{border-color:#d97706;background:#fef3c7;color:#b45309}
+.cot-use-opt.active-night{border-color:#4338ca;background:#e0e7ff;color:#3730a3}
 </style>
 </head>
 <body>
@@ -2547,7 +2553,8 @@ function openDayPopup(sec, ds, dayBks){
         list.appendChild(item);
       } else {
         // Single booking — original style
-        const vLabel=v?(v.icon+' '+v.name+(rt?' · '+rt.label:'')):'Unknown';
+        const cotUseTag = rep.cotUse ? (rep.cotUse === 'Night Use' ? ' <span style="font-size:10px;background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:10px;font-weight:700;margin-left:4px">🌙 Night Use</span>' : ' <span style="font-size:10px;background:#fef3c7;color:#b45309;padding:1px 6px;border-radius:10px;font-weight:700;margin-left:4px">☀️ Day Use</span>') : '';
+        const vLabel=v?(v.icon+' '+v.name+(rt?' · '+rt.label:'')+cotUseTag):'Unknown';
         const item=document.createElement('div');item.className='dp-item';
         const nights=calcNights(rep.date, rep.checkout||rep.date);
         let paymentHtml='';
@@ -3676,6 +3683,24 @@ function openEdit(id){
         <input type="number" id="f-pax" min="1" max="100" value="${bk.pax||''}">
       </div>
     </div>
+    ${isCot ? `
+    <div class="fg">
+      <label>Cottage Usage Time</label>
+      <div class="cot-use-sel">
+        <div class="cot-use-opt active-day" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
+        <div class="cot-use-opt" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
+      </div>
+      <input type="hidden" id="f-cotuse" value="Day Use">
+    </div>` : ''}
+    ${kind === 'cottage' ? `
+    <div class="fg">
+      <label>Cottage Usage Time</label>
+      <div class="cot-use-sel">
+        <div class="cot-use-opt${(bk.cotUse||'Day Use')==='Day Use'?' active-day':''}" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
+        <div class="cot-use-opt${bk.cotUse==='Night Use'?' active-night':''}" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
+      </div>
+      <input type="hidden" id="f-cotuse" value="${bk.cotUse||'Day Use'}">
+    </div>` : ''}
     <div class="frow">
       <div class="fg">
         <label>${isFH?'Event date':'Check-in date'}</label>
@@ -3806,6 +3831,14 @@ function updateGcashAmountPreview(){
     preview.style.display='none';
   }
 }
+function selCotUse(val){
+  const inp = document.getElementById('f-cotuse');
+  if(inp) inp.value = val;
+  const dBtn = document.getElementById('cotuse-day');
+  const nBtn = document.getElementById('cotuse-night');
+  if(dBtn) dBtn.className = 'cot-use-opt' + (val === 'Day Use' ? ' active-day' : '');
+  if(nBtn) nBtn.className = 'cot-use-opt' + (val === 'Night Use' ? ' active-night' : '');
+}
 function selBtype(t){
   const map={'Walk-in':'wi','Online':'ol'};
   Object.entries(map).forEach(([k,bid])=>{
@@ -3866,7 +3899,8 @@ function saveBooking(section){
     return;
   }
   clearConflictError();
-  const data={name,contact,address,gcashRef,gcashamount,status,btype,venueId,date,checkout,pax,extbed,extpax,fhHours,note,total:total||0,deposit,idPhoto};
+  const cotUse=document.getElementById('f-cotuse')?.value||'';
+  const data={name,contact,address,gcashRef,gcashamount,status,btype,venueId,date,checkout,pax,extbed,extpax,fhHours,cotUse,note,total:total||0,deposit,idPhoto};
   if(editingId){
     const idx=bookings.findIndex(b=>b.id===editingId);
     if(idx>-1){
@@ -3994,7 +4028,7 @@ function formatMessengerBooking(id){
 ━━━━━━━━━━━━━━━━━━━━
 👤 Guest: ${bk.name}
 📞 Contact: ${bk.contact || 'N/A'}${bk.address ? `\n📍 Address: ${bk.address}` : ''}
-🏡 Venue(s): ${venueDisplay}
+🏡 Venue(s): ${venueDisplay}${bk.cotUse ? (bk.cotUse === 'Night Use' ? ' (🌙 Night Use)' : ' (☀️ Day Use)') : ''}
 📅 Dates: ${bk.date}${bk.checkout ? ' ➔ ' + bk.checkout : ''} (${nights} night${nights>1?'s':''})
 👥 Pax: ${bk.pax || 'Standard'}
 💳 Status: ${statusLabel}
@@ -4335,6 +4369,7 @@ function printReceipt(id){
   ${bk.contact?`<div class="row"><span class="lbl">Contact</span><span class="val">${bk.contact}</span></div>`:''}
   ${bk.address?`<div class="row"><span class="lbl">Address</span><span class="val">${bk.address}</span></div>`:''}
   <div class="row"><span class="lbl">Venue</span><span class="val">${venueLabel}</span></div>
+  ${bk.cotUse?`<div class="row"><span class="lbl">Cottage Use</span><span class="val">${bk.cotUse==='Night Use'?'🌙 Night Use':'☀️ Day Use'}</span></div>`:''}
   <div class="row"><span class="lbl">Check-in</span><span class="val">${fmtFull(bk.date)}</span></div>
   ${bk.checkout&&bk.checkout!==bk.date?`<div class="row"><span class="lbl">Check-out</span><span class="val">${fmtFull(bk.checkout)}</span></div>`:''}
   ${bk.pax?`<div class="row"><span class="lbl">Pax</span><span class="val">${bk.pax} person(s)</span></div>`:''}
