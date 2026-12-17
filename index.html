@@ -1431,6 +1431,7 @@ const ROOM_TYPES = [
   {key:'std2',  label:'Standard 2 pax', icon:'🛏️', price:850,  cap:2,  count:4, desc:'4 rooms available'},
   {key:'std3',  label:'Standard 3 pax', icon:'🛏️', price:1200, cap:3,  count:1, desc:'1 room available'},
   {key:'family',label:'Family Room',     icon:'🏠', price:1700, cap:4,  count:4, desc:'4 rooms available'},
+  {key:'fam8',  label:'Family Upgrade (8 pax)', icon:'⬆️', price:3000, cap:8,  count:1, desc:'Room 1 only · up to 8 pax'},
   {key:'bark',  label:'Barkadahan',      icon:'🎉', price:3500, cap:10, count:1, desc:'up to 10 pax'},
 ];
 const COTTAGES = [
@@ -1747,7 +1748,15 @@ function pillAmountLabel(bk){
 
 /* ===== ROOM AVAILABILITY ===== */
 function getAvailableRoomsByType(typeKey, checkin, checkout, excludeId=null){
-  const rooms=ROOMS.filter(r=>r.typeKey===typeKey);
+  if(typeKey==='fam8'){
+    const r1=ROOMS.find(r=>r.id==='f0');
+    return (r1 && !hasConflict(r1.id, checkin, checkout||checkin, excludeId)) ? [r1] : [];
+  }
+  let rooms=ROOMS.filter(r=>r.typeKey===typeKey);
+  // For regular Family Room (₱1,700), assign other Family Rooms first and keep Room 1 (f0) for last
+  if(typeKey==='family'){
+    rooms=[...rooms.filter(r=>r.id!=='f0'), ...rooms.filter(r=>r.id==='f0')];
+  }
   return rooms.filter(r=>!hasConflict(r.id, checkin, checkout||checkin, excludeId));
 }
 function countAvailableByType(typeKey, checkin, checkout, excludeId=null){
@@ -2315,7 +2324,8 @@ function calcTotal(section){
     rows+=`<div class="pr-row"><span>Base (${FH_BASE_HRS} hours)</span><span class="mono">${peso(baseAmt)}</span></div>`;
     if(ext>0) rows+=`<div class="pr-row"><span>Extension +${ext} hr${ext>1?'s':''}</span><span class="mono">${peso(extAmt)}</span></div>`;
   } else {
-    const base=venue?venue.price:0;
+    const isR1Upg = (venue && venue.id==='f0' && document.getElementById('f-roomupgrade')?.value==='1');
+    const base = venue ? (isR1Upg ? 3000 : venue.price) : 0;
     const extbed=parseInt(document.getElementById('f-extbed')?.value||0)||0;
     const extpax=parseInt(document.getElementById('f-extpax')?.value||0)||0;
     const cotId=document.getElementById('f-cottage')?.value||'';
@@ -2349,6 +2359,14 @@ function calcTotal(section){
 function onVenueChange(section){
   const venueId=document.getElementById('f-venue')?.value;
   const venue=ALL_VENUES.find(v=>v.id===venueId);
+  const r1w=document.getElementById('room1-upgrade-wrap');
+  if(r1w){
+    r1w.style.display = (venueId==='f0') ? 'block' : 'none';
+    if(venueId!=='f0'){
+      const inp=document.getElementById('f-roomupgrade');
+      if(inp) inp.value='0';
+    }
+  }
   if(section==='fh' && venue){
     const isFHvenue=venue.kind==='fh';
     const isRoomOrCot=venue.kind==='room'||venue.kind==='cottage';
@@ -2560,8 +2578,9 @@ function openDayPopup(sec, ds, dayBks){
         list.appendChild(item);
       } else {
         // Single booking — original style
+        const upgTag = rep.roomUpgrade ? ' <span style="font-size:10px;background:#ede9fe;color:#5b21b6;padding:1px 6px;border-radius:10px;font-weight:700;margin-left:4px">⬆️ 8-Pax Upgrade</span>' : '';
         const cotUseTag = rep.cotUse ? (rep.cotUse === 'Night Use' ? ' <span style="font-size:10px;background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:10px;font-weight:700;margin-left:4px">🌙 Night Use</span>' : ' <span style="font-size:10px;background:#fef3c7;color:#b45309;padding:1px 6px;border-radius:10px;font-weight:700;margin-left:4px">☀️ Day Use</span>') : '';
-        const vLabel=v?(v.icon+' '+v.name+(rt?' · '+rt.label:'')+cotUseTag):'Unknown';
+        const vLabel=v?(v.icon+' '+v.name+(rt?' · '+rt.label:'')+cotUseTag+upgTag):'Unknown';
         const item=document.createElement('div');item.className='dp-item';
         const nights=calcNights(rep.date, rep.checkout||rep.date);
         let paymentHtml='';
@@ -3238,10 +3257,12 @@ function saveRoomTypeBooking(){
   const allocatedRooms = [];
   const assignedRoomIds = new Set();
 
-  for(const [typeKey, qty] of selectedTypes){
+  // Allocate fam8 (Room 1 upgrade) first so it reserves Room 1 before regular family rooms
+  const orderedTypes = [...selectedTypes].sort(([a],[b]) => (a==='fam8'?-1:b==='fam8'?1:0));
+  for(const [typeKey, qty] of orderedTypes){
+    const rt = ROOM_TYPES.find(x => x.key === typeKey);
     const availRooms = getAvailableRoomsByType(typeKey, checkin, checkout).filter(r => !assignedRoomIds.has(r.id));
     if(availRooms.length < qty){
-      const rt = ROOM_TYPES.find(x => x.key === typeKey);
       if(errEl){
         errEl.style.display='block';
         errEl.textContent=`⛔ Not enough ${rt?rt.label:'room'}s available. Requested ${qty}, but only ${availRooms.length} available.`;
@@ -3251,7 +3272,13 @@ function saveRoomTypeBooking(){
     for(let i=0; i<qty; i++){
       const picked = availRooms[i];
       assignedRoomIds.add(picked.id);
-      allocatedRooms.push({ room: picked, typeKey, typeLabel: picked.type, price: picked.price });
+      allocatedRooms.push({
+        room: picked,
+        typeKey,
+        typeLabel: typeKey==='fam8' ? 'Family Upgrade (8 pax)' : picked.type,
+        price: typeKey==='fam8' ? 3000 : picked.price,
+        roomUpgrade: typeKey==='fam8'
+      });
     }
   }
 
@@ -3324,6 +3351,7 @@ function saveRoomTypeBooking(){
       total: allocatedRoomTotal,
       deposit: allocatedDep,
       idPhoto: isLead ? idPhoto : null,
+      roomUpgrade: !!alloc.roomUpgrade,
       linkedGroupId: leadBookingId,
       bookedAt: new Date().toISOString(),
       bookedBy: currentUser ? currentUser.name : ''
@@ -3702,6 +3730,14 @@ function openEdit(id){
         <input type="number" id="f-pax" min="1" max="100" value="${bk.pax||''}">
       </div>
     </div>
+    <div class="fg" id="room1-upgrade-wrap" style="display:${bk.venueId==='f0'?'block':'none'};background:#f5f3ff;border:1.5px solid #ddd6fe;border-radius:var(--r);padding:.75rem">
+      <label style="color:#5b21b6">🏠 Room 1 Rate Option (Room 1 Only)</label>
+      <div class="cot-use-sel">
+        <div class="cot-use-opt${!bk.roomUpgrade?' active-day':''}" id="r1-opt-std" onclick="selRoom1Upgrade(false)">🏠 Family (4 pax)<br><span style="font-size:11px;font-weight:600">₱1,700 / night</span></div>
+        <div class="cot-use-opt${bk.roomUpgrade?' active-night':''}" id="r1-opt-upg" onclick="selRoom1Upgrade(true)">⬆️ Upgrade (8 pax)<br><span style="font-size:11px;font-weight:600">₱3,000 / night</span></div>
+      </div>
+      <input type="hidden" id="f-roomupgrade" value="${bk.roomUpgrade?'1':'0'}">
+    </div>
     ${kind === 'cottage' ? `
     <div class="fg">
       <label>Cottage Usage Time</label>
@@ -3841,6 +3877,15 @@ function updateGcashAmountPreview(){
     preview.style.display='none';
   }
 }
+function selRoom1Upgrade(isUp){
+  const inp = document.getElementById('f-roomupgrade');
+  if(inp) inp.value = isUp ? '1' : '0';
+  const stdBtn = document.getElementById('r1-opt-std');
+  const upgBtn = document.getElementById('r1-opt-upg');
+  if(stdBtn) stdBtn.className = 'cot-use-opt' + (!isUp ? ' active-day' : '');
+  if(upgBtn) upgBtn.className = 'cot-use-opt' + (isUp ? ' active-night' : '');
+  calcTotal('rooms');
+}
 function selCotUse(val){
   const inp = document.getElementById('f-cotuse');
   if(inp) inp.value = val;
@@ -3911,7 +3956,8 @@ function saveBooking(section){
     return;
   }
   clearConflictError();
-  const data={name,contact,address,gcashRef,gcashamount,status,btype,venueId,date,checkout,pax,extbed,extpax,fhHours,cotUse,note,total:total||0,deposit,idPhoto};
+  const roomUpgrade=(venueId==='f0' && document.getElementById('f-roomupgrade')?.value==='1');
+  const data={name,contact,address,gcashRef,gcashamount,status,btype,venueId,date,checkout,pax,extbed,extpax,fhHours,cotUse,roomUpgrade,note,total:total||0,deposit,idPhoto};
   if(editingId){
     const idx=bookings.findIndex(b=>b.id===editingId);
     if(idx>-1){
@@ -3998,7 +4044,7 @@ function formatMessengerBooking(id){
     });
     venueDisplay = Object.entries(typeCounts).map(([t, cnt]) => cnt > 1 ? `${cnt}× ${t}` : t).join(' + ');
   } else if(venue){
-    venueDisplay = venue.kind === 'room' ? (venue.type.includes('Room') ? venue.type : venue.type + ' Room') : (venue.icon + ' ' + venue.name);
+    venueDisplay = bk.roomUpgrade ? 'Family Room (8-Pax Upgrade)' : (venue.kind === 'room' ? (venue.type.includes('Room') ? venue.type : venue.type + ' Room') : (venue.icon + ' ' + venue.name));
   }
   const statusLabel = bk.status==='paid'?'Cash (Fully Paid)':bk.status==='adv'?'Cash (With Advance)':bk.status==='otw'?'🚗 On the way (No advance / Pay on arrival)':bk.status==='gcash'?'📱 GCash':'Walk-in / Unpaid';
   const nights = bk.checkout ? calcNights(bk.date, bk.checkout) : 1;
@@ -4328,7 +4374,7 @@ function printReceipt(id){
   } else if (v) {
     if (v.kind === 'room') {
       // Show room category e.g. "Standard Room", "Family Room", "Barkadahan Room"
-      venueLabel = v.type ? (v.type.includes('Room') ? v.type : v.type + ' Room') : 'Standard Room';
+      venueLabel = bk.roomUpgrade ? 'Family Room (8-Pax Upgrade)' : (v.type ? (v.type.includes('Room') ? v.type : v.type + ' Room') : 'Standard Room');
     } else {
       venueLabel = v.name;
     }
