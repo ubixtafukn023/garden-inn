@@ -684,6 +684,12 @@ body{
 .cot-use-opt:hover{border-color:var(--cot)}
 .cot-use-opt.active-day{border-color:#d97706;background:#fef3c7;color:#b45309}
 .cot-use-opt.active-night{border-color:#4338ca;background:#e0e7ff;color:#3730a3}
+
+.room-pick-bar{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);width:100%;align-items:center}
+.room-pick-lbl{font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.03em;margin-right:2px}
+.room-pick-chip{border:1.5px solid var(--border);background:var(--surface);color:var(--text2);border-radius:8px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s;font-family:'DM Sans',sans-serif}
+.room-pick-chip:hover{border-color:var(--text);color:var(--text)}
+.room-pick-chip.picked{background:#1a1814;color:#fff;border-color:#1a1814}
 </style>
 </head>
 <body>
@@ -2950,18 +2956,57 @@ function changeRoomQty(typeKey, delta){
   calcRoomTypeTotal();
 }
 
+let selectedRoomIdsByType = {};
+
+function togglePickedRoom(typeKey, roomId){
+  const qty = selectedRoomCounts[typeKey] || 0;
+  if(qty <= 0) return;
+  let picked = Array.isArray(selectedRoomIdsByType[typeKey]) ? [...selectedRoomIdsByType[typeKey]] : [];
+  if(qty === 1){
+    // Single room selected: clicking another room switches directly to it
+    picked = [roomId];
+  } else {
+    const idx = picked.indexOf(roomId);
+    if(idx > -1){
+      if(picked.length > 1) picked.splice(idx, 1);
+    } else {
+      if(picked.length >= qty) picked.shift();
+      picked.push(roomId);
+    }
+  }
+  selectedRoomIdsByType[typeKey] = picked;
+  updateRoomQtyUI();
+}
+
 function updateRoomQtyUI(checkin, checkout){
   if(!checkin) checkin = document.getElementById('f-date')?.value || today();
   if(!checkout) checkout = document.getElementById('f-checkout')?.value || tomorrow(checkin);
   const wrap = document.getElementById('room-qty-list');
   if(!wrap) return;
 
+  const fam8Selected = (selectedRoomCounts['fam8'] || 0) > 0;
+
   wrap.innerHTML = ROOM_TYPES.map(rt => {
-    const avail = countAvailableByType(rt.key, checkin, checkout);
+    let availRooms = getAvailableRoomsByType(rt.key, checkin, checkout);
+    // If Room 1 Upgrade (fam8) is selected, exclude Room 1 (f0) from regular family room picker
+    if(rt.key === 'family' && fam8Selected){
+      availRooms = availRooms.filter(r => r.id !== 'f0');
+    }
+    const avail = availRooms.length;
     const qty = Math.min(selectedRoomCounts[rt.key] || 0, avail);
     selectedRoomCounts[rt.key] = qty;
     const isSelected = qty > 0;
     const isFull = avail === 0;
+
+    // Sync chosen room IDs for this type
+    let picked = (selectedRoomIdsByType[rt.key] || []).filter(id => availRooms.some(r => r.id === id));
+    while(picked.length < qty){
+      const nextR = availRooms.find(r => !picked.includes(r.id));
+      if(!nextR) break;
+      picked.push(nextR.id);
+    }
+    if(picked.length > qty) picked = picked.slice(0, qty);
+    selectedRoomIdsByType[rt.key] = picked;
 
     let badge = '';
     if(isFull) {
@@ -2970,8 +3015,18 @@ function updateRoomQtyUI(checkin, checkout){
       badge = `<span class="room-qty-badge" style="background:var(--paid-bg);color:var(--paid)">${avail}/${rt.count} free</span>`;
     }
 
+    // Clickable room picker bar when qty > 0
+    let pickBar = '';
+    if(isSelected && availRooms.length > 0){
+      const chips = availRooms.map(r => {
+        const isPicked = picked.includes(r.id);
+        return `<button type="button" class="room-pick-chip${isPicked?' picked':''}" onclick="togglePickedRoom('${rt.key}','${r.id}')">${isPicked?'✓ ':''}${r.name}</button>`;
+      }).join('');
+      pickBar = `<div class="room-pick-bar"><span class="room-pick-lbl">Choose Room${qty>1?'s':''}:</span>${chips}</div>`;
+    }
+
     return `
-      <div class="room-qty-card${isSelected?' has-selected':''}">
+      <div class="room-qty-card${isSelected?' has-selected':''}" style="flex-wrap:wrap">
         <div class="room-qty-info">
           <div class="room-qty-title">
             <span>${rt.icon} ${rt.label}</span>
@@ -2984,6 +3039,7 @@ function updateRoomQtyUI(checkin, checkout){
           <div class="room-step-val" id="rqty-val-${rt.key}">${qty}</div>
           <button type="button" class="room-step-btn" onclick="changeRoomQty('${rt.key}', 1)" ${(isFull||qty>=avail)?'disabled':''}>＋</button>
         </div>
+        ${pickBar}
       </div>`;
   }).join('');
 }
@@ -2996,7 +3052,12 @@ function openRoomTypeBooking(prefVenueId='', selDate='', selCheckout='', prefTyp
   if(!selCheckout) selCheckout=tomorrow(selDate);
 
   // Initialize selectedRoomCounts: if prefTypeKey or prefVenueId passed, default to 1 room of that type
-  selectedRoomCounts = { std2: 0, std3: 0, family: 0, bark: 0 };
+  selectedRoomCounts = { std2: 0, std3: 0, family: 0, fam8: 0, bark: 0 };
+  selectedRoomIdsByType = {};
+  if(prefVenueId){
+    const pr = ROOMS.find(x => x.id === prefVenueId);
+    if(pr) selectedRoomIdsByType[pr.typeKey] = [pr.id];
+  }
   let initKey = prefTypeKey;
   if(!initKey && prefVenueId){
     const r = ROOMS.find(x => x.id === prefVenueId);
@@ -3269,8 +3330,14 @@ function saveRoomTypeBooking(){
       }
       return;
     }
+    // Prioritize the exact room(s) the user chose via room chips
+    const userPickedIds = (selectedRoomIdsByType[typeKey] || []).filter(id => availRooms.some(r => r.id === id));
+    const orderedAvail = [
+      ...userPickedIds.map(id => availRooms.find(r => r.id === id)),
+      ...availRooms.filter(r => !userPickedIds.includes(r.id))
+    ];
     for(let i=0; i<qty; i++){
-      const picked = availRooms[i];
+      const picked = orderedAvail[i];
       assignedRoomIds.add(picked.id);
       allocatedRooms.push({
         room: picked,
