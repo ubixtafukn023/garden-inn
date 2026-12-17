@@ -3175,10 +3175,18 @@ function buildRoomTypeBody(selDate, selCheckout){
     </div>
     <div class="addons-box" style="border-color:var(--cot-bd);background:#f0fafa">
       <div class="addons-title" style="color:var(--cot)">🌿 Add a Cottage (optional)</div>
-      <select id="f-cottage" onchange="calcRoomTypeTotal()" style="width:100%;padding:7px 10px;border:1px solid var(--cot-bd);border-radius:7px;font-size:13px;font-family:'DM Sans',sans-serif;background:var(--surface);color:var(--text)">
+      <select id="f-cottage" onchange="toggleAddonCotUseUI();calcRoomTypeTotal()" style="width:100%;padding:7px 10px;border:1px solid var(--cot-bd);border-radius:7px;font-size:13px;font-family:'DM Sans',sans-serif;background:var(--surface);color:var(--text)">
         <option value="">— No cottage —</option>
         ${COTTAGES.map(c=>`<option value="${c.id}">${c.icon} ${c.name} — ${peso(c.price)}/night</option>`).join('')}
       </select>
+      <div id="addon-cotuse-wrap" style="display:none;margin-top:8px">
+        <div style="font-size:11px;font-weight:700;color:var(--cot);margin-bottom:4px">Cottage Usage Time</div>
+        <div class="cot-use-sel">
+          <div class="cot-use-opt active-day" id="addon-cotuse-day" onclick="selAddonCotUse('Day Use')">☀️ Day Use</div>
+          <div class="cot-use-opt" id="addon-cotuse-night" onclick="selAddonCotUse('Night Use')">🌙 Night Use</div>
+        </div>
+        <input type="hidden" id="f-addon-cotuse" value="Day Use">
+      </div>
     </div>
     <div class="price-box" id="price-box" style="min-height:48px"></div>
     <div class="fg" id="deposit-wrap" style="display:none;background:var(--adv-bg);border:1px solid var(--adv-bd);border-radius:var(--r);padding:.875rem">
@@ -3442,6 +3450,7 @@ function saveRoomTypeBooking(){
       fhHours: 0,
       note: '(with ' + name.split(' ')[0] + ' · linked from ' + roomNames + ')',
       total: cotVenue.price * nights,
+      cotUse: document.getElementById('f-addon-cotuse')?.value || 'Day Use',
       linkedRoom: leadBookingId,
       linkedGroupId: leadBookingId,
       bookedAt: new Date().toISOString(),
@@ -3953,6 +3962,19 @@ function selRoom1Upgrade(isUp){
   if(upgBtn) upgBtn.className = 'cot-use-opt' + (isUp ? ' active-night' : '');
   calcTotal('rooms');
 }
+function toggleAddonCotUseUI(){
+  const sel = document.getElementById('f-cottage');
+  const wrap = document.getElementById('addon-cotuse-wrap');
+  if(wrap) wrap.style.display = (sel && sel.value) ? 'block' : 'none';
+}
+function selAddonCotUse(val){
+  const inp = document.getElementById('f-addon-cotuse');
+  if(inp) inp.value = val;
+  const dBtn = document.getElementById('addon-cotuse-day');
+  const nBtn = document.getElementById('addon-cotuse-night');
+  if(dBtn) dBtn.className = 'cot-use-opt' + (val === 'Day Use' ? ' active-day' : '');
+  if(nBtn) nBtn.className = 'cot-use-opt' + (val === 'Night Use' ? ' active-night' : '');
+}
 function selCotUse(val){
   const inp = document.getElementById('f-cotuse');
   if(inp) inp.value = val;
@@ -4061,7 +4083,7 @@ function saveBooking(section){
       if(cotVenue){
         const cotNights=calcNights(date,checkout);
         const cotTotal=cotVenue.price*cotNights;
-        bookings.push({id:uid(),name,status,btype,venueId:cotId,date,checkout,pax,extpax:0,extbed:0,fhHours:0,note:'(with '+data.name.split(' ')[0]+' — linked from room)',total:cotTotal,linkedRoom:newId,bookedAt:new Date().toISOString(),bookedBy:currentUser?currentUser.name:''});
+        bookings.push({id:uid(),name,status,btype,venueId:cotId,date,checkout,pax,extpax:0,extbed:0,fhHours:0,note:'(with '+data.name.split(' ')[0]+' — linked from room)',total:cotTotal,cotUse:document.getElementById('f-addon-cotuse')?.value||'Day Use',linkedRoom:newId,bookedAt:new Date().toISOString(),bookedBy:currentUser?currentUser.name:''});
       }
     }
   }
