@@ -2363,12 +2363,18 @@ function onVenueChange(section){
 }
 
 /* ===== DOUBLE BOOKING CHECK ===== */
-function hasConflict(venueId, date, checkout, excludeId=null){
+function hasConflict(venueId, date, checkout, excludeId=null, cotUse=null){
   const cin=new Date(date+'T00:00');
   const cout=new Date((checkout||date)+'T00:00');
+  const vObj=ALL_VENUES.find(x=>x.id===venueId);
+  const isCottage=vObj && vObj.kind==='cottage';
   return bookings.some(b=>{
     if(b.id===excludeId) return false;
     if(b.venueId!==venueId) return false;
+    if(isCottage && cotUse){
+      const existingUse=b.cotUse || 'Day Use';
+      if(existingUse !== cotUse) return false;
+    }
     const bIn=new Date(b.date+'T00:00');
     const bOut=new Date((b.checkout||b.date)+'T00:00');
     return cin<bOut && cout>bIn;
@@ -2405,7 +2411,8 @@ function refreshVenueDropdown(section){
   const selDate = dateEl.value || today();
   const selCheckout = (!isFH && coEl) ? (coEl.value || selDate) : selDate;
   const vList = venuesForModal(section);
-  const avail = getAvailableVenues(vList, selDate, selCheckout, editingId || null);
+  const cotUse = document.getElementById('f-cotuse')?.value || null;
+  const avail = getAvailableVenues(vList, selDate, selCheckout, editingId || null, cotUse);
   
   if(avail.length === 0){
     selEl.innerHTML = '<option value="">⚠️ All venues booked for this date</option>';
@@ -2694,10 +2701,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 /* ===== BOOKED VENUE FILTER ===== */
-function getAvailableVenues(venueList, date, checkout, excludeId=null){
+function getAvailableVenues(venueList, date, checkout, excludeId=null, cotUse=null){
   return venueList.filter(v=>{
-    // always include if it's a cottage or fh add-on context (handled separately)
-    return !hasConflict(v.id, date, checkout||date, excludeId);
+    return !hasConflict(v.id, date, checkout||date, excludeId, cotUse);
   });
 }
 
@@ -2715,7 +2721,11 @@ function openAdd(section,venueId='',date=''){
   }
 
   let venueList=venuesForModal(section);
-  const available=getAvailableVenues(venueList, selDate, selCheckout);
+  let initCotUse = 'Day Use';
+  if(isCot && venueId && hasConflict(venueId, selDate, selCheckout, null, 'Day Use') && !hasConflict(venueId, selDate, selCheckout, null, 'Night Use')){
+    initCotUse = 'Night Use';
+  }
+  const available=getAvailableVenues(venueList, selDate, selCheckout, null, isCot ? initCotUse : null);
   document.getElementById('modal-title').textContent=isFH?'New Event / Room / Cottage Booking':isCot?'New Cottage Booking':'New Room Booking';
 
   let addonsBlock='';
@@ -2814,10 +2824,10 @@ function openAdd(section,venueId='',date=''){
     <div class="fg">
       <label>Cottage Usage Time</label>
       <div class="cot-use-sel">
-        <div class="cot-use-opt active-day" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
-        <div class="cot-use-opt" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
+        <div class="cot-use-opt${initCotUse==='Day Use'?' active-day':''}" id="cotuse-day" onclick="selCotUse('Day Use')">☀️ Day Use</div>
+        <div class="cot-use-opt${initCotUse==='Night Use'?' active-night':''}" id="cotuse-night" onclick="selCotUse('Night Use')">🌙 Night Use</div>
       </div>
-      <input type="hidden" id="f-cotuse" value="Day Use">
+      <input type="hidden" id="f-cotuse" value="${initCotUse}">
     </div>` : ''}
     <div class="frow">
       <div class="fg">
@@ -3838,6 +3848,7 @@ function selCotUse(val){
   const nBtn = document.getElementById('cotuse-night');
   if(dBtn) dBtn.className = 'cot-use-opt' + (val === 'Day Use' ? ' active-day' : '');
   if(nBtn) nBtn.className = 'cot-use-opt' + (val === 'Night Use' ? ' active-night' : '');
+  if(typeof refreshVenueDropdown === 'function') refreshVenueDropdown('cottages');
 }
 function selBtype(t){
   const map={'Walk-in':'wi','Online':'ol'};
@@ -3893,13 +3904,13 @@ function saveBooking(section){
   const deposit=parseFloat(document.getElementById('f-deposit')?.value||0)||0;
   const total=calcTotal(section);
   if(!date)return;
+  const cotUse=document.getElementById('f-cotuse')?.value||'';
   // conflict check
-  if(hasConflict(venueId, date, checkout, editingId||null)){
+  if(hasConflict(venueId, date, checkout, editingId||null, cotUse||null)){
     showConflictError(venueId, date, checkout);
     return;
   }
   clearConflictError();
-  const cotUse=document.getElementById('f-cotuse')?.value||'';
   const data={name,contact,address,gcashRef,gcashamount,status,btype,venueId,date,checkout,pax,extbed,extpax,fhHours,cotUse,note,total:total||0,deposit,idPhoto};
   if(editingId){
     const idx=bookings.findIndex(b=>b.id===editingId);
