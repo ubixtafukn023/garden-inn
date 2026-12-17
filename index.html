@@ -1558,44 +1558,99 @@ function openBookedTodayPopup(){
     const db = getBookingCreatedDate(b)?.getTime() || 0;
     return db - da;
   });
+
+  // Group today's bookings by guest name
+  const groupedMap = new Map();
+  todayList.forEach(bk => {
+    const key = (bk.name || 'Unknown').trim().toLowerCase();
+    if(!groupedMap.has(key)) groupedMap.set(key, []);
+    groupedMap.get(key).push(bk);
+  });
+  const guestGroups = [...groupedMap.values()];
+
   const d = new Date(td + 'T12:00');
   const dateStr = d.toLocaleDateString('en-PH', {weekday:'long', month:'long', day:'numeric', year:'numeric'});
   document.getElementById('booked-today-title').textContent = '📋 Booked Today';
-  document.getElementById('booked-today-sub').textContent = dateStr + ' · ' + todayList.length + ' booking' + (todayList.length!==1?'s':'') + ' made today';
+  document.getElementById('booked-today-sub').textContent =
+    dateStr + ' · ' + guestGroups.length + ' guest' + (guestGroups.length!==1?'s':'') +
+    ' (' + todayList.length + ' booking' + (todayList.length!==1?'s':'') + ' made today)';
+
   const list = document.getElementById('booked-today-list');
   list.innerHTML = '';
 
-  if(!todayList.length){
+  if(!guestGroups.length){
     list.innerHTML = '<div class="dp-empty">No bookings have been made today yet.</div>';
   } else {
-    todayList.forEach(bk => {
-      const v = ALL_VENUES.find(x => x.id === bk.venueId);
-      const created = getBookingCreatedDate(bk);
+    guestGroups.forEach(group => {
+      const rep = group[0];
+      const created = getBookingCreatedDate(rep);
       const timeStr = created ? created.toLocaleTimeString('en-PH', {hour:'numeric', minute:'2-digit'}) : '';
-      const isBot = (bk.note || '').toLowerCase().includes('messenger ai');
-      const isUnseen = !seenBookingIds.has(bk.id);
+      const isBot = group.some(b => (b.note || '').toLowerCase().includes('messenger ai'));
+      const isUnseen = group.some(b => !seenBookingIds.has(b.id));
+
+      // Consolidated totals across all rooms/venues in this guest's group
+      const totalAmt = group.reduce((s,b)=>s+(b.total||0), 0);
+      const totalDep = group.reduce((s,b)=>s+(b.deposit||0), 0);
+      const totalGc  = group.reduce((s,b)=>s+(b.gcashamount||0), 0);
+
+      // Build payment detail lines
+      let payDetailHtml = `<div style="font-size:12px;font-weight:700;font-family:'DM Mono',monospace;color:var(--text);margin-top:4px">Total: ${peso(totalAmt)}</div>`;
+      if(rep.status === 'gcash'){
+        if(totalGc > 0){
+          const gcFee = calcGcashFee(totalGc);
+          const gcNet = Math.max(0, totalGc - gcFee);
+          const bal = Math.max(0, totalAmt - gcNet);
+          payDetailHtml += `<div style="font-size:11px;color:var(--gcash);font-weight:700;font-family:'DM Mono',monospace">GCash: ${peso(totalGc)} (-${peso(gcFee)} fee = ${peso(gcNet)})</div>`;
+          if(bal > 0){
+            payDetailHtml += `<div style="font-size:11px;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:6px;padding:1px 6px;display:inline-block;margin-top:2px;font-family:'DM Mono',monospace">Bal: ${peso(bal)}</div>`;
+          } else {
+            payDetailHtml += `<div style="font-size:11px;font-weight:700;color:#15803d;background:#dcfce7;border-radius:6px;padding:1px 6px;display:inline-block;margin-top:2px">Fully Paid</div>`;
+          }
+        } else {
+          payDetailHtml += `<div style="font-size:11px;color:var(--gcash);font-weight:700;font-family:'DM Mono',monospace">GCash Paid: ${peso(totalAmt)}</div>`;
+        }
+      } else if(rep.status === 'paid'){
+        payDetailHtml += `<div style="font-size:11px;color:var(--paid);font-weight:700;font-family:'DM Mono',monospace">Cash Paid: ${peso(totalAmt)}</div>`;
+      } else if(rep.status === 'adv' || totalDep > 0){
+        const bal = Math.max(0, totalAmt - totalDep);
+        payDetailHtml += `<div style="font-size:11px;color:var(--adv);font-weight:700;font-family:'DM Mono',monospace">Cash Paid: ${peso(totalDep)}</div>`;
+        if(bal > 0){
+          payDetailHtml += `<div style="font-size:11px;font-weight:700;color:#dc2626;background:#fee2e2;border-radius:6px;padding:1px 6px;display:inline-block;margin-top:2px;font-family:'DM Mono',monospace">Bal: ${peso(bal)}</div>`;
+        }
+      } else {
+        payDetailHtml += `<div style="font-size:11px;color:var(--text2);font-family:'DM Mono',monospace">Paid: ₱0 · Bal: ${peso(totalAmt)}</div>`;
+      }
+
+      // Venue list for this guest
+      const venueSummary = group.map(b => {
+        const v = ALL_VENUES.find(x => x.id === b.venueId);
+        const tag = b.roomUpgrade ? ' (8-Pax Upgrade)' : (b.cotUse ? ' (' + b.cotUse + ')' : '');
+        return v ? (v.icon + ' ' + v.name + tag) : 'Venue';
+      }).join(' · ');
+
       const item = document.createElement('div');
       item.className = 'dp-item';
       item.style.cssText = 'cursor:pointer;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;' + (isUnseen ? 'background:#fef3c7;border:1.5px solid #f59e0b;' : '');
       item.innerHTML = `
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span style="font-weight:700;font-size:14px;color:var(--text)">${bk.name}</span>
+            <span style="font-weight:700;font-size:14px;color:var(--text)">${rep.name}</span>
+            ${group.length > 1 ? `<span style="font-size:10px;background:var(--surface2);border:1px solid var(--border);color:var(--text2);padding:1px 6px;border-radius:10px;font-weight:700">${group.length} venues</span>` : ''}
             ${isUnseen ? '<span class="new-bk-badge">NEW</span>' : ''}
             ${isBot ? '<span style="font-size:10px;background:#e0e7ff;color:#4338ca;padding:1px 6px;border-radius:10px;font-weight:700">🤖 Messenger AI</span>' : ''}
           </div>
-          <div style="font-size:12px;color:var(--text2);margin-top:2px">${v ? v.icon + ' ' + v.name + (v.type ? ' · ' + v.type : '') : 'Venue'}</div>
-          <div style="font-size:11px;color:var(--text3);margin-top:2px">📅 ${fmtFull(bk.date)}${bk.checkout && bk.checkout !== bk.date ? ' ➔ ' + fmtFull(bk.checkout) : ''}${timeStr ? ' · 🕒 Booked at ' + timeStr : ''}</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:3px">${venueSummary}</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">📅 ${fmtFull(rep.date)}${rep.checkout && rep.checkout !== rep.date ? ' ➔ ' + fmtFull(rep.checkout) : ''}${timeStr ? ' · 🕒 Booked at ' + timeStr : ''}</div>
         </div>
         <div style="text-align:right;flex-shrink:0">
-          <span class="badge ${bk.status||'wlk'}">${STATUS_L[bk.status]||'Walk-in'}</span>
-          <div style="margin-top:4px;font-size:13px;font-weight:700;font-family:'DM Mono',monospace;color:var(--text)">${peso(bk.total||0)}</div>
+          <span class="badge ${rep.status||'wlk'}">${STATUS_L[rep.status]||'Walk-in'}</span>
+          ${payDetailHtml}
         </div>`;
       item.onclick = () => {
-        markBookingsSeen([bk.id]);
+        markBookingsSeen(group.map(b => b.id));
         closeBookedTodayPopup();
         ['rooms','cot','fh'].forEach(s=>renderSection(s));
-        openEdit(bk.id);
+        openEdit(rep.id);
       };
       list.appendChild(item);
     });
