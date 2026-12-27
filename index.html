@@ -690,6 +690,10 @@ body{
 .room-pick-chip{border:1.5px solid var(--border);background:var(--surface);color:var(--text2);border-radius:8px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s;font-family:'DM Sans',sans-serif}
 .room-pick-chip:hover{border-color:var(--text);color:var(--text)}
 .room-pick-chip.picked{background:#1a1814;color:#fff;border-color:#1a1814}
+
+.cot-modal-panel{background:#f0fdfa;border:1.5px solid #99f6e4;border-radius:12px;padding:12px;margin-bottom:14px}
+.cot-modal-panel label{color:#0f766e !important;font-weight:700 !important}
+.cot-modal-panel input[type="date"]{border-color:#5eead4 !important;background:#fff !important}
 </style>
 </head>
 <body>
@@ -2400,7 +2404,8 @@ function calcTotal(section){
     const extpaxTotal=extpax*100*nights;
     total=roomTotal+extbedTotal+extpaxTotal+(cotVenue?cotVenue.price*nights:0);
     if(base){
-      rows+=`<div class="pr-row"><span>${venue.name}</span><span class="mono">${peso(base)}/night</span></div>`;
+      const unitLbl = (venue.kind==='cottage') ? (' / ' + (document.getElementById('f-cotuse')?.value || 'Day Use')) : '/night';
+      rows+=`<div class="pr-row"><span>${venue.name}</span><span class="mono">${peso(base)}${unitLbl}</span></div>`;
       if(nights>1) rows+=`<div class="pr-row" style="opacity:.8"><span>× ${nights} nights</span><span class="mono">${peso(roomTotal)}</span></div>`;
     }
     if(extbed) rows+=`<div class="pr-row"><span>Extra bed ×${extbed}${nights>1?' × '+nights+' nights':''}</span><span class="mono">${peso(extbedTotal)}</span></div>`;
@@ -2909,6 +2914,14 @@ function openAdd(section,venueId='',date=''){
       </div>
       <input type="hidden" id="f-cotuse" value="${initCotUse}">
     </div>` : ''}
+    ${isCot ? `
+    <div class="cot-modal-panel">
+      <div class="fg" style="margin-bottom:0">
+        <label id="lbl-date">📅 Cottage Booking Date</label>
+        <input type="date" id="f-date" value="${selDate}" oninput="const co=document.getElementById('f-checkout');if(co)co.value=this.value;refreshVenueDropdown('${section}');calcTotal('${section}')">
+        <input type="hidden" id="f-checkout" value="${selDate}">
+      </div>
+    </div>` : `
     <div class="frow">
       <div class="fg">
         <label id="lbl-date">${isFH?'Event / Check-in date':'Check-in date'}</label>
@@ -2925,7 +2938,7 @@ function openAdd(section,venueId='',date=''){
       <div class="days-preset-bar">
         ${[1, 2, 3, 4, 5, 7].map(n => `<button type="button" class="days-preset-btn${calcNights(selDate, selCheckout)===n?' active':''}" onclick="setNightsPreset(${n}, '${section}')">${n} ${n===1?'night':'nights'}</button>`).join('')}
       </div>
-    </div>` : ''}
+    </div>` : ''}`}
     ${addonsBlock}
     <div class="price-box" id="price-box"></div>
     ${!isFH?`
@@ -3878,6 +3891,14 @@ function openEdit(id){
       </div>
       <input type="hidden" id="f-cotuse" value="${bk.cotUse||'Day Use'}">
     </div>` : ''}
+    ${kind === 'cottage' ? `
+    <div class="cot-modal-panel">
+      <div class="fg" style="margin-bottom:0">
+        <label>📅 Cottage Booking Date</label>
+        <input type="date" id="f-date" value="${bk.date}" oninput="const co=document.getElementById('f-checkout');if(co)co.value=this.value;calcTotal('${section}')">
+        <input type="hidden" id="f-checkout" value="${bk.date}">
+      </div>
+    </div>` : `
     <div class="frow">
       <div class="fg">
         <label>${isFH?'Event date':'Check-in date'}</label>
@@ -3891,7 +3912,7 @@ function openEdit(id){
       <div class="days-preset-bar">
         ${[1, 2, 3, 4, 5, 7].map(n => `<button type="button" class="days-preset-btn${calcNights(bk.date, bk.checkout||bk.date)===n?' active':''}" onclick="setNightsPreset(${n}, '${section}')">${n} ${n===1?'night':'nights'}</button>`).join('')}
       </div>
-    </div>` : ''}
+    </div>` : ''}`}
     ${addonsBlock}
     <div class="price-box" id="price-box"></div>
     ${!isFH?`
@@ -4084,7 +4105,9 @@ function saveBooking(section){
   const pax=document.getElementById('f-pax').value;
   const note=(document.getElementById('f-note').value||'').trim();
   const isFH=section==='fh';
-  const checkout=!isFH?(document.getElementById('f-checkout')?.value||date):date;
+  const vObjSave=ALL_VENUES.find(v=>v.id===venueId);
+  const isCotSave=(section==='cottages'||section==='cot'||(vObjSave&&vObjSave.kind==='cottage'));
+  const checkout=(!isFH && !isCotSave)?(document.getElementById('f-checkout')?.value||date):date;
   const extbed=!isFH?(parseInt(document.getElementById('f-extbed')?.value||0)||0):0;
   const extpax=!isFH?(parseInt(document.getElementById('f-extpax')?.value||0)||0):0;
   const fhHours=isFH?(parseInt(document.getElementById('f-fhhours')?.value||FH_BASE_HRS)||FH_BASE_HRS):0;
